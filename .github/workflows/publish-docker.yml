@@ -1,6 +1,9 @@
 name: Build & Publish 110-Language FROM scratch Images
 
 on:
+  push:
+    tags:
+      - "publish-*"
   workflow_dispatch:
     inputs:
       langs:
@@ -35,6 +38,10 @@ jobs:
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
       count: ${{ steps.set-matrix.outputs.count }}
+      platforms: ${{ steps.set-matrix.outputs.platforms }}
+      push_dockerhub: ${{ steps.set-matrix.outputs.push_dockerhub }}
+      push_ghcr: ${{ steps.set-matrix.outputs.push_ghcr }}
+      latest_lang: ${{ steps.set-matrix.outputs.latest_lang }}
     steps:
       - uses: actions/checkout@v4
 
@@ -42,14 +49,20 @@ jobs:
         id: set-matrix
         shell: python3 {0}
         env:
+          EVENT_NAME: ${{ github.event_name }}
           INPUT_LANGS: ${{ inputs.langs }}
+          INPUT_PLATFORMS: ${{ inputs.platforms }}
+          INPUT_PUSH_DH: ${{ inputs.push_dockerhub }}
+          INPUT_PUSH_GHCR: ${{ inputs.push_ghcr }}
+          INPUT_LATEST_LANG: ${{ inputs.latest_lang }}
         run: |
           import json, os, re
 
           with open("config/languages.json", "r", encoding="utf-8") as f:
               all_langs = [x["code"] for x in json.load(f)]
 
-          raw = os.environ.get("INPUT_LANGS", "all").strip()
+          is_dispatch = os.environ.get("EVENT_NAME") == "workflow_dispatch"
+          raw = os.environ.get("INPUT_LANGS", "").strip() if is_dispatch else "all"
           if not raw or raw.lower() == "all":
               selected = all_langs
           else:
@@ -59,10 +72,22 @@ jobs:
                   raise SystemExit(f"Unknown language code(s): {unknown}")
               selected = list(dict.fromkeys(tokens))
 
+          platforms = os.environ.get("INPUT_PLATFORMS", "").strip() if is_dispatch else "linux/amd64,linux/arm64"
+          if not platforms:
+              platforms = "linux/amd64,linux/arm64"
+
+          push_dh = os.environ.get("INPUT_PUSH_DH", "true").strip().lower() if is_dispatch else "true"
+          push_ghcr = os.environ.get("INPUT_PUSH_GHCR", "true").strip().lower() if is_dispatch else "true"
+          latest_lang = os.environ.get("INPUT_LATEST_LANG", "ru").strip() if is_dispatch else "ru"
+
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"matrix={json.dumps(selected)}\n")
               out.write(f"count={len(selected)}\n")
-          print(f"Selected {len(selected)} language(s): {', '.join(selected[:20])}{'...' if len(selected) > 20 else ''}")
+              out.write(f"platforms={platforms}\n")
+              out.write(f"push_dockerhub={push_dh}\n")
+              out.write(f"push_ghcr={push_ghcr}\n")
+              out.write(f"latest_lang={latest_lang}\n")
+          print(f"Event={os.environ.get('EVENT_NAME')}, langs={len(selected)}, platforms={platforms}, dh={push_dh}, ghcr={push_ghcr}")
 
   build-and-push:
     name: Build & Push (${{ matrix.lang }})
@@ -85,7 +110,7 @@ jobs:
       - name: Check Docker Hub credentials
         id: check-dh
         env:
-          WANT_DH: ${{ inputs.push_dockerhub }}
+          WANT_DH: ${{ needs.prepare.outputs.push_dockerhub }}
           HAS_TOKEN: ${{ secrets.DOCKERHUB_TOKEN != '' }}
         run: |
           if [[ "${WANT_DH}" == "true" && "${HAS_TOKEN}" == "true" ]]; then
@@ -102,7 +127,7 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Log in to GitHub Container Registry (GHCR)
-        if: inputs.push_ghcr
+        if: needs.prepare.outputs.push_ghcr == 'true'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -114,9 +139,9 @@ jobs:
         env:
           LANG_CODE: ${{ matrix.lang }}
           PUSH_DH: ${{ steps.check-dh.outputs.enabled }}
-          PUSH_GHCR: ${{ inputs.push_ghcr }}
+          PUSH_GHCR: ${{ needs.prepare.outputs.push_ghcr }}
           DH_USER: ${{ secrets.DOCKERHUB_USERNAME || 'mkoldaev' }}
-          LATEST_LANG: ${{ inputs.latest_lang }}
+          LATEST_LANG: ${{ needs.prepare.outputs.latest_lang }}
         run: |
           TAGS=""
           if [[ "${PUSH_DH}" == "true" ]]; then
@@ -150,7 +175,7 @@ jobs:
         with:
           context: .
           file: ./Dockerfile
-          platforms: ${{ inputs.platforms }}
+          platforms: ${{ needs.prepare.outputs.platforms }}
           push: ${{ steps.tags.outputs.do_push }}
           tags: ${{ steps.tags.outputs.tags }}
           build-args: |
