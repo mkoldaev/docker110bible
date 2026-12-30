@@ -1,6 +1,4 @@
-# syntax=docker/dockerfile:1.7
-
-FROM alpine:3.21 AS builder
+FROM mirror.gcr.io/library/alpine:3.21 AS builder
 
 ARG LANG_CODE=ru
 ARG XML_BASE_URL=https://raw.githubusercontent.com/mkoldaev/BibleXML/main
