@@ -1,6 +1,8 @@
 .git
 .github
 .xml_cache
+.env
+.env.*
 build
 *.md
 .DS_Store
