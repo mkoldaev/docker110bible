@@ -1,0 +1,7 @@
+build/
+src/data/bible_lang_data.cpp
+.xml_cache/
+*.o
+.DS_Store
+__pycache__/
+*.pyc

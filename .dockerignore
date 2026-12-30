@@ -1,0 +1,7 @@
+.git
+.github
+.xml_cache
+build
+*.md
+.DS_Store
+__pycache__
