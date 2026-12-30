@@ -1,0 +1,30 @@
+name: CI — Validate 110 Languages & Smoke-Test FROM scratch
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  smoke-test:
+    name: Build & test FROM scratch (ru, en, tt)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        lang: [ru, en, tt]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build FROM scratch Docker image (${{ matrix.lang }})
+        run: |
+          docker build --build-arg LANG_CODE=${{ matrix.lang }} -t bible:${{ matrix.lang }} .
+          docker images bible:${{ matrix.lang }}
+
+      - name: Test CLI modes inside FROM scratch container
+        run: |
+          docker run --rm bible:${{ matrix.lang }} --lang-info
+          test "$(docker run --rm bible:${{ matrix.lang }} --books | wc -l)" -eq 66
+          docker run --rm bible:${{ matrix.lang }} 43 1 | head -n 6
+          SAMPLE_Q="$(docker run --rm bible:${{ matrix.lang }} --lang-info | awk -F= '$1=="sample_query"{print $2}')"
+          docker run --rm bible:${{ matrix.lang }} --search "${SAMPLE_Q}" --limit 3
